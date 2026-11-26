@@ -1,0 +1,34 @@
+name: Backend CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: shortner_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 2s --health-retries 20
+    env:
+      URL_SHORTNER_ENVIRONMENT: testing
+      URL_SHORTNER_DATABASE_URL: postgresql+asyncpg://postgres:ci-only@localhost:5432/shortner_test
+      URL_SHORTNER_TEST_DATABASE_URL: postgresql+asyncpg://postgres:ci-only@localhost:5432/shortner_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.8.24'
+      - run: uv sync
+      - run: make lint format-check typecheck
+      - run: uv run pytest tests/unit tests/api
+      - run: uv run alembic upgrade head
+      - run: uv run alembic check
+      - run: uv run pytest tests/integration
+      - run: make audit
+      - run: docker build -t url-shortner:ci .
